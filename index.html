@@ -55,6 +55,15 @@
   .thumb{margin-top:11px;font-size:12px;color:var(--sub);word-break:break-all;min-height:16px;
     font-family:ui-monospace,"SF Mono",Menlo,monospace}
 
+  /* 手动链接 / 文字输入 */
+  .link-input{width:100%;min-height:46px;border:1.5px solid var(--line-soft);border-radius:13px;
+    padding:11px 13px;font-size:14px;font-family:inherit;color:var(--ink);background:#fff;outline:none;
+    transition:border-color .15s,box-shadow .15s;word-break:break-all}
+  .link-input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(74,144,242,.14)}
+  .link-input::placeholder{color:var(--faint)}
+  .link-hint{font-size:12px;color:var(--muted);line-height:1.6}
+  .link-hint b{color:var(--sub)}
+
   /* 操作区 */
   .actions{display:flex;flex-direction:column;gap:12px;margin-top:4px}
   .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -89,7 +98,7 @@
       <div class="brand-badge">▦</div>
       <div class="brand-text">
         <h1>二维码表情包生成器</h1>
-        <p class="tip">上传码图，选版式与配色，一键套入表情包模板</p>
+        <p class="tip">贴链接或上传二维码截图，选版式配色，一键套入表情包模板</p>
       </div>
     </div>
   </header>
@@ -101,14 +110,28 @@
     </div>
 
     <div class="section">
-      <div class="section-title"><span class="bar"></span>上传码图</div>
+      <div class="section-title"><span class="bar"></span>① 上传已有二维码截图（可选）</div>
       <div class="upload" id="uploadBox">
         <div class="upload-icon"><span>▦</span></div>
-        <div class="big">点击选择二维码截图，或拖拽到此处</div>
-        <div class="small">收款码、加好友、链接码等均可，建议清晰、码面完整</div>
+        <div class="big">只接受收款码 / 好友码等二维码截图</div>
+        <div class="small">普通照片、插画不能放这里；要扫码看图，请用下面②贴图片链接</div>
         <input type="file" id="file" accept="image/*">
       </div>
       <div class="thumb" id="thumb"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="bar"></span>② 粘贴链接 / 图片网址 / 文字</div>
+      <input class="link-input" id="textInput" type="text" autocomplete="off"
+        placeholder="粘贴网址、已托管的图片链接，或一段纯文字">
+      <div class="link-hint">
+        要「扫码看到一张图片」，二维码里只能存<b>图片的链接</b>，存不下图片本身。<br>
+        先把图片传到相册 / 图床拿到分享链接，再贴到这里；普通图片直接上传是识别不了的。
+      </div>
+      <div class="link-hint" style="margin-top:6px;color:#b46200">
+        注意：纯文字（尤其含中文）的静态码，微信扫一扫会提示「暂不支持展示二维码中的文本内容」——这是微信的限制，不是码没扫出来。
+        可在该页面点「复制文本内容」，或用手机自带相机 / 支付宝扫码查看；要在微信里直接显示文字，只能把文字做成网页/活码后存链接。
+      </div>
     </div>
 
     <div class="actions">
@@ -12522,6 +12545,9 @@ var qrcode = function() {
     return toUTF8Array(s);
   };
 
+  // 默认按 UTF-8 编码字节，否则中文/多字节字符会被截成单字节，扫码显示乱码或空白
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+
 }();
 
 (function (factory) {
@@ -12558,7 +12584,18 @@ window.RES = {"1": {"box": [36, 27, 417, 408], "n": 33, "protect": [[409, 381, 4
     { id:'2c', layout:'2', tone:'c'  },
   ];
 
-  const state = { layout:'1', tone:'', text:null, lastCanvas:null };
+  const state = { layout:'1', tone:'', text:null, decoded:null, lastCanvas:null };
+
+  // 裸域名自动补 https://，扫码端直接打开网页，而不是把网址当纯文字显示
+  const URL_RE=/^(https?:\/\/|wxp:\/\/|weixin:\/\/|alipay?:\/\/|tel:|mailto:|sms:)/i;
+  const DOMAIN_RE=/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?::\d+)?(?:\/[^\s]*)?$/;
+  function normalizeText(t){
+    t=(t||'').trim();
+    if(URL_RE.test(t)) return t;
+    const u=t.startsWith('//')?t.slice(2):t;
+    if(DOMAIN_RE.test(u)) return 'https://'+u;
+    return t;
+  }
 
   function matchTemplate(){
     return TEMPLATES.find(t => t.layout===state.layout && t.tone===state.tone) || null;
@@ -12693,14 +12730,28 @@ window.RES = {"1": {"box": [36, 27, 417, 408], "n": 33, "protect": [[409, 381, 4
       const text=decodeVariants(im);
       if(!text){
         const diag=`（图 ${im.width}×${im.height}；${typeof jsQR!=='undefined'?'jsQR✓':'jsQR✗'}、${typeof ZXing!=='undefined'?'ZXing✓':'ZXing✗'}）`;
-        setStatus('没能识别出二维码 '+diag+'：请截取码面完整、正对屏幕、光线均匀的清晰截图再试','err');
+        setStatus('没能识别出二维码 '+diag+'：这是普通图片，①这里只读二维码截图。请改用下面②，把图片传到图床/相册后复制分享链接粘贴进去（不要上传图片本身）。','err');
         return;
       }
-      state.text=text;
-      $('thumb').textContent = '已识别：' + (text.length>32?text.slice(0,32)+'…':text);
-      setStatus('解码成功，点击「生成图片」','ok');
+      state.decoded=normalizeText(text);
+      refreshFromManual();
+      setStatus('解码成功，可直接生成，或在下面改填链接/文字','ok');
     }catch(err){setStatus('图片读取失败：'+err.message,'err');}
   }
+
+  // 手动链接 / 文字输入：输入框非空时以输入为准，清空则回退到已解码内容
+  const manualInput=$('textInput');
+  function refreshFromManual(){
+    const v=normalizeText(manualInput.value);
+    if(v){
+      state.text=v;
+      $('thumb').textContent='手动输入：'+(v.length>32?v.slice(0,32)+'…':v);
+    }else{
+      state.text=state.decoded?normalizeText(state.decoded):null;
+      $('thumb').textContent=state.decoded?('已识别：'+(state.decoded.length>32?state.decoded.slice(0,32)+'…':state.decoded)):'';
+    }
+  }
+  manualInput.addEventListener('input',refreshFromManual);
 
   // ---------- 生成 QR 矩阵 ----------
   function makeMatrix(text, ver, ec){
@@ -12719,17 +12770,45 @@ window.RES = {"1": {"box": [36, 27, 417, 408], "n": 33, "protect": [[409, 381, 4
   }
 
   // ---------- 渲染 ----------
+  function darkenBrick(img, isColor){
+    const c=document.createElement('canvas'); c.width=img.width; c.height=img.height;
+    const x=c.getContext('2d'); x.drawImage(img,0,0);
+    const d=x.getImageData(0,0,c.width,c.height); const p=d.data;
+    for(let i=0;i<p.length;i+=4){
+      if(p[i+3]>0){
+        if(isColor){p[i]*=0.38;p[i+1]*=0.38;p[i+2]*=0.38;}
+        else{p[i]=p[i+1]=p[i+2]=45;}
+      }
+    }
+    x.putImageData(d,0,0); return c;
+  }
+
   async function loadProfileAssets(key){
     const prof=RES[key];
     const tpl=await loadImage(prof.tpl);
+    const isColor=key.endsWith('c');
     const bricks={};
     for(const [span,items] of Object.entries(prof.bricks)){
-      bricks[span]=await Promise.all(items.map(it=>loadImage(it.src)));
+      bricks[span]=await Promise.all(items.map(async it=>darkenBrick(await loadImage(it.src),isColor)));
     }
     return {prof,tpl,bricks};
   }
 
   function keepCell(i,j,n){return (i<7&&j<7)||(i<7&&j>=n-7)||(i>=n-7&&j<7);}
+
+  // 用 jsQR 复核画布上的码能否扫出目标内容
+  function verifyCanvas(canvas, text){
+    if(typeof jsQR==='undefined') return true;
+    try{
+      const x=canvas.getContext('2d');
+      const d=x.getImageData(0,0,canvas.width,canvas.height).data;
+      for(const mode of ['attemptBoth','invertFirst']){
+        const code=jsQR(d,canvas.width,canvas.height,mode);
+        if(code&&code.data===text) return true;
+      }
+    }catch(e){}
+    return false;
+  }
 
   async function renderOnce(text, key, seed){
     const {prof,tpl,bricks}=await cacheAssets(key);
@@ -12754,19 +12833,16 @@ window.RES = {"1": {"box": [36, 27, 417, 408], "n": 33, "protect": [[409, 381, 4
       ctx.fillRect(xs[j],ys[i],xs[j+1]-xs[j],ys[i+1]-ys[i]);
     }
 
-    const tplCw=(x1-x0)/tplN, tplCh=(y1-y0)/tplN;
-    const finder=(r0,c0)=>{
-      const xa=Math.round(x0+c0*tplCw), xb=Math.round(x0+(c0+7)*tplCw);
-      const ya=Math.round(y0+r0*tplCh), yb=Math.round(y0+(r0+7)*tplCh);
-      return [xa,ya,xb-xa,yb-ya];
-    };
-    const fw=xs[7]-xs[0], fh=ys[7]-ys[0];
-    [[0,0],[0,n-7],[n-7,0]].forEach(([r0,c0])=>{
-      const [sx,sy,sw,sh]=finder(r0,c0);
-      ctx.drawImage(tpl,sx,sy,sw,sh,xs[c0],ys[r0],fw,fh);
-    });
+    // 定位角：画标准 7×7 定位图案。模板装饰砖环会被 jsQR 识别失败，
+    // 按矩阵重画：深色格填黑、白色格刷白，整块覆盖模板原图。
+    for(const [r0,c0] of [[0,0],[0,n-7],[n-7,0]]){
+      for(let i=0;i<7;i++)for(let j=0;j<7;j++){
+        ctx.fillStyle=matrix[r0+i][c0+j]?'#282828':'#ffffff';
+        ctx.fillRect(xs[c0+j],ys[r0+i],xs[c0+j+1]-xs[c0+j],ys[r0+i+1]-ys[r0+i]);
+      }
+    }
 
-    const rng=mulberry32(seed);
+    // 数据区铺砖：砖块拉伸铺满所在横向段、对齐网格（不加错位，避免单元格中心读到砖缝）
     const used={};
     for(let i=0;i<n;i++){
       let j=0;
@@ -12780,13 +12856,8 @@ window.RES = {"1": {"box": [36, 27, 417, 408], "n": 33, "protect": [[409, 381, 4
           const pool=bricks[c]||bricks[1]||bricks[2]||bricks[3]||bricks[4];
           used[c]=used[c]||0;
           const b=pool[used[c]%pool.length]; used[c]++;
-          let bw=b.width, bh=b.height;
-          if(Math.abs(scale-1)>0.02){bw=Math.max(1,Math.round(bw*scale));bh=Math.max(1,Math.round(bh*scale));}
-          const cx=(xs[j+off]+xs[j+off+c])/2, cy=(ys[i]+ys[i+1])/2;
-          const jx=Math.floor(rng()*3)-1, jy=Math.floor(rng()*3)-1;
-          const ox=Math.max(x0,Math.min(cx-bw/2+jx,x1-bw));
-          const oy=Math.max(y0,Math.min(cy-bh/2+jy,y1-bh));
-          ctx.drawImage(b,ox,oy,bw,bh);
+          const bw=xs[j+off+c]-xs[j+off], bh=ys[i+1]-ys[i];
+          ctx.drawImage(b,xs[j+off],ys[i],bw,bh);
           off+=c;
         }
         j+=len;
@@ -12823,19 +12894,26 @@ window.RES = {"1": {"box": [36, 27, 417, 408], "n": 33, "protect": [[409, 381, 4
   }
 
   async function rerender(){
-    if(!state.text){setStatus('请先上传并识别二维码','err');return false;}
+    if(!state.text){setStatus('请在②粘贴链接/文字，或在①上传二维码截图','err');return false;}
     const tpl=matchTemplate();
     if(!tpl){setStatus('当前组合暂无可选模板','err');return false;}
     setStatus('正在生成…');
     try{
-      const canvas=await renderOnce(state.text,tpl.id,0);
+      // 逐个种子试，挑一个 jsQR 能扫出目标内容的成品（和脚本里的种子搜索一致）
+      let chosen=null, last=null;
+      for(let s=0;s<20;s++){
+        const c=await renderOnce(state.text,tpl.id,s);
+        last=c;
+        if(verifyCanvas(c,state.text)){chosen=c;break;}
+      }
+      const canvas=chosen||last;
       state.lastCanvas=canvas;
       const prev=$('preview'); prev.style.display='block';
       const img=$('previewImg');
       img.src=canvas.toDataURL('image/png');
       $('dlBtn').style.display='inline-flex';
       $('toneWrap').style.display='flex';
-      setStatus('已生成，建议扫码核验后再使用','ok');
+      setStatus(chosen?'已生成，自动扫码校验通过，建议再用手机扫一次核验':'已生成，但自动扫码校验未通过：建议换个版式、缩短链接或换张更清晰的码图重试',chosen?'ok':'err');
       return true;
     }catch(err){
       setStatus('生成失败：'+err.message,'err');
